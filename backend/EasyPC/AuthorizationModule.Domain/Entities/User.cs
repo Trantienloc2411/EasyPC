@@ -1,21 +1,18 @@
 ﻿using AuthorizationModule.Domain.Enums;
+using Microsoft.AspNetCore.Identity;
 using Shared.Domain.Common;
 
 namespace AuthorizationModule.Domain.Entities;
 
-public class User : BaseEntity
+public class User : IdentityUser<Guid>
 {
-    public string Username { get; set; }
-    public string Email { get; set; }
-    public string PhoneNumber { get; set; }
-    public Gender Gender { get; set; }
-    public DateTime DateOfBirth { get; set; }
-    public string PasswordHash { get; set; }
-    public string PasswordSalt { get; set; }    
-    
-    public UserRole Role { get; set; }
-    public bool IsActive { get; set; }
-    
-    public IEnumerable<RefreshToken> RefreshTokens { get; set; }
+    public Gender Gender { get; set; }                                                                                                                                                                          
+    public DateTime DateOfBirth { get; set; }                                                                                                                                                                   
+    public UserRole Role { get; set; }                                                                                                                                                                          
+    public bool IsActive { get; set; }                                                                                                                                                                          
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;                                                                                                                                                  
+    public DateTime? UpdatedAt { get; set; }                                                                                                                                                                    
+    public bool IsDeleted { get; set; }                                                                                                                                                                         
+    public ICollection<RefreshToken> RefreshTokens { get; set; } = [];    
 
 }

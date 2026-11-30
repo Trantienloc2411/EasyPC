@@ -23,8 +23,7 @@ public class JwtTokenGenerator(IConfiguration configuration) : IJwtTokenGenerato
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-            new(JwtRegisteredClaimNames.UniqueName, user.Username),
-            new(ClaimTypes.NameIdentifier, user.Username.ToString()),
+            new(JwtRegisteredClaimNames.UniqueName, user.UserName!),
             new(ClaimTypes.Role, user.Role.ToString()),
         };
 
@@ -40,9 +39,6 @@ public class JwtTokenGenerator(IConfiguration configuration) : IJwtTokenGenerato
 
     public string GenerateRefreshToken()
     {
-        var randomBytes = new byte[64];
-        using var rng = RandomNumberGenerator.Create();
-        rng.GetBytes(randomBytes);
-        return Convert.ToBase64String(randomBytes);
+        return Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
     }
 }
