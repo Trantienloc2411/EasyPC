@@ -8,4 +8,10 @@
         <UserSecretsId>11c3e160-1972-4e09-8c72-d96e123c2ff2</UserSecretsId>
     </PropertyGroup>
 
+    <ItemGroup>
+      <PackageReference Include="Aspire.Hosting" Version="17.0.0" />
+      <PackageReference Include="Microsoft.OpenApi" Version="3.11.1" />
+      <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.15" />
+    </ItemGroup>
+
 </Project>

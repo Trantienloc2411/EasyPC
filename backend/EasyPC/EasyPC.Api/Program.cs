@@ -1,3 +1,5 @@
+using AuthorizationModule.Infrastructure;
+
 namespace EasyPC.Api;
 
 public class Program
@@ -15,13 +17,14 @@ public class Program
         var app = builder.Build();
 
         // Configure the HTTP request pipeline.
+        builder.Services.AddAuthorizationModule(builder.Configuration);
         if (app.Environment.IsDevelopment())
         {
             app.MapOpenApi();
         }
 
         app.UseHttpsRedirection();
-
+        app.UseAuthentication();
         app.UseAuthorization();
 
         

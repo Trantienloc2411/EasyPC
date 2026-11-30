@@ -1,20 +1,20 @@
-﻿using System.ComponentModel;
-using System.Net;
-using AuthorizationModule.Domain.Entities;
+﻿using AuthorizationModule.Domain.Entities;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Shared.Domain.Common;
 
 namespace AuthorizationModule.Infrastructure.Data;
 
-public class AuthorizationDbContext : DbContext
+public class AuthorizationDbContext : IdentityUserContext<User, Guid>
 {
     public AuthorizationDbContext(DbContextOptions<AuthorizationDbContext> options) : base(options)
     {
         
     }
     
-    public DbSet<User> Users => Set<User>();
+   
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 

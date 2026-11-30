@@ -17,5 +17,7 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
         builder.HasOne(r => r.User)
             .WithMany(u => u.RefreshTokens)
             .HasForeignKey(r => r.UserId);
+        
+        builder.HasIndex(x => x.Token).IsUnique();
     }
 }
