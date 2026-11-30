@@ -1,17 +1,24 @@
 ﻿using AuthorizationModule.Application.Interfaces;
 using AuthorizationModule.Domain.Entities;
+using AuthorizationModule.Infrastructure.Data;
+using AuthorizationModule.Infrastructure.Security;
 using Microsoft.AspNetCore.Identity;
 using Shared.Application.Common;
 
 namespace AuthorizationModule.Infrastructure.Services;
 
 public class AuthService 
-        (UserManager<User> UserManager, 
-            SignInManager<User> SignInManager) 
+        (
+            UserManager<User> UserManager, 
+            SignInManager<User> SignInManager,
+            IJwtTokenGenerator JwtTokenGenerator,
+            AuthorizationDbContext AuthorizationDbContext
+        ) 
     : IAuthService
 {
-    public async Task<Result<string>> LoginAsync(string username, string password)
+    public async Task<Result<string>> LoginAsync(string username, string password, string ipAddress)
     {
+        
         var user = await UserManager.FindByNameAsync(username);
         if (user is null || !user.IsActive || user.IsDeleted)
             return Result<string>.Failure("User not found");
@@ -20,7 +27,21 @@ public class AuthService
             if (!result.Succeeded)
                 return Result<string>.Failure("Invalid login attempt");
         
-        //create jwtToken + refreshToken
+        var accessToken = JwtTokenGenerator.GenerateJwtToken(user, out var expiresAt);
+        var refreshToken = JwtTokenGenerator.GenerateRefreshToken();
+
+        AuthorizationDbContext.RefreshTokens.Add(new RefreshToken
+        {
+            UserId = user.Id,
+            Token = "Hashtoken",
+            ExpireAt = DateTime.UtcNow.AddDays(7),
+            CreatedByIp = ipAddress,
+        });
+        await AuthorizationDbContext.SaveChangesAsync();
+        
+        return
+        
+        
 
         return Result<string>.Success("Success");
         
