@@ -21,9 +21,13 @@ public class AuthService
         
         var user = await UserManager.FindByNameAsync(username);
         if (user is null || !user.IsActive || user.IsDeleted)
-            return Result<string>.Failure("User not found");
+        {
+            userManager.PasswordHasher.VerifyHashedPassword(new User(), HashDummy, password);
+            return Result<AuthResponseDto>.Failure("Invalid login attempt");
+        }
+           
 
-        var result = await SignInManager.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
+        var result = await signInManager.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
             if (!result.Succeeded)
                 return Result<string>.Failure("Invalid login attempt");
         
