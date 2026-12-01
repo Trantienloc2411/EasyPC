@@ -1,33 +1,44 @@
 using AuthorizationModule.Infrastructure;
+using AuthorizationModule.Infrastructure.Data;
+using EasyPC.ServiceDefaults;
+using Microsoft.EntityFrameworkCore;
 
 namespace EasyPC.Api;
 
-public class Program
+public static class Program
 {
-    public static void Main(string[] args)
+    public static async Task Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
 
         // Add services to the container.
         builder.Services.AddAuthorization();
-
+        builder.AddServiceDefaults();
+        builder.AddNpgsqlDbContext<AuthorizationDbContext>("easypcdb");
         // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
         builder.Services.AddOpenApi();
+        builder.Services.AddAuthorizationModule(builder.Configuration);
+       
 
+        
+       
         var app = builder.Build();
 
         // Configure the HTTP request pipeline.
-        builder.Services.AddAuthorizationModule(builder.Configuration);
+        app.MapDefaultEndpoints();
         if (app.Environment.IsDevelopment())
         {
             app.MapOpenApi();
+            using var scope = app.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AuthorizationDbContext>().Database.MigrateAsync();
         }
 
         app.UseHttpsRedirection();
         app.UseAuthentication();
         app.UseAuthorization();
+        
 
         
-        app.Run();
+        await app.RunAsync();
     }
 }

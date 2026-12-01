@@ -16,5 +16,5 @@ public class AuditLog : BaseEntity
     public string? Description { get; set; }
     
     public bool IsSuccess { get; set; }
-    public DateTime Timestamp { get; set; } = DateTime.Now;
+    public DateTime Timestamp { get; set; } = DateTime.UtcNow;
 }
