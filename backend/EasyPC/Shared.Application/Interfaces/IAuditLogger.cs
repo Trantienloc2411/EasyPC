@@ -12,5 +12,6 @@ public interface IAuditLogger
         Guid? userId = null,
         string? username = null,
         string? description = null,
+        string? ipAddress = null,
         CancellationToken cancellationToken = default);
 }

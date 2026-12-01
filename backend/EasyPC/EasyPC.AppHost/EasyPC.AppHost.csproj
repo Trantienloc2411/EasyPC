@@ -1,4 +1,4 @@
-<Project Sdk="Aspire.AppHost.Sdk/13.4.2">
+<Project Sdk="Aspire.AppHost.Sdk/17.0.0">
 
     <PropertyGroup>
         <OutputType>Exe</OutputType>
@@ -10,8 +10,12 @@
 
     <ItemGroup>
       <PackageReference Include="Aspire.Hosting" Version="17.0.0" />
-      <PackageReference Include="Microsoft.OpenApi" Version="3.11.1" />
-      <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.15" />
+      <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
+      <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="17.0.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\EasyPC.Api\EasyPC.Api.csproj" />
     </ItemGroup>
 
 </Project>

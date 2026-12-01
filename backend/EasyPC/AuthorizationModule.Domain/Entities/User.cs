@@ -9,7 +9,7 @@ public class User : IdentityUser<Guid>
     public Gender Gender { get; set; }                                                                                                                                                                          
     public DateTime DateOfBirth { get; set; }                                                                                                                                                                   
     public UserRole Role { get; set; }                                                                                                                                                                          
-    public bool IsActive { get; set; }                                                                                                                                                                          
+    public bool IsActive { get; set; } = true;                                                                                                                                                                 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;                                                                                                                                                  
     public DateTime? UpdatedAt { get; set; }                                                                                                                                                                    
     public bool IsDeleted { get; set; }                                                                                                                                                                         

@@ -13,7 +13,7 @@ public abstract class BaseEntity
     
     public bool IsDeleted { get; protected set; } = false;
     
-    [Timestamp] public byte[] RowVersion { get;  set; }  = Array.Empty<byte>();
+    [Timestamp] public uint Version { get;  set; }
     [NotMapped]
     public IReadOnlyCollection<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
