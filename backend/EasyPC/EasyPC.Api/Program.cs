@@ -1,3 +1,6 @@
+using AuthorizationModule.Domain.Entities;
+using AuthorizationModule.Domain.Enums;
+using Microsoft.AspNetCore.Identity;
 using AuthorizationModule.Infrastructure;
 using AuthorizationModule.Infrastructure.Data;
 using EasyPC.ServiceDefaults;
@@ -32,6 +35,7 @@ public static class Program
             app.MapOpenApi();
             using var scope = app.Services.CreateScope();
             await scope.ServiceProvider.GetRequiredService<AuthorizationDbContext>().Database.MigrateAsync();
+            await SeedAdminAsync(scope.ServiceProvider, app.Configuration, app.Logger);
         }
         
         app.UseHttpsRedirection();
@@ -41,5 +45,36 @@ public static class Program
 
         
         await app.RunAsync();
+    }
+
+    // Development only. Credentials come from config (Seed:Admin:*), never from code.
+    private static async Task SeedAdminAsync(IServiceProvider sp, IConfiguration config, ILogger logger)
+    {
+        var section = config.GetSection("Seed:Admin");
+        var userName = section["UserName"];
+        var password = section["Password"];
+        if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(password))
+        {
+            logger.LogWarning("Seed:Admin not configured; skipping admin seed.");
+            return;
+        }
+
+        var userManager = sp.GetRequiredService<UserManager<User>>();
+        if (await userManager.FindByNameAsync(userName) is not null) return;
+
+        var result = await userManager.CreateAsync(new User
+        {
+            UserName = userName,
+            Email = section["Email"] ?? $"{userName}@easypc.local",
+            EmailConfirmed = true,
+            Role = UserRole.Administrator,
+            DateOfBirth = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        }, password);
+
+        if (result.Succeeded)
+            logger.LogInformation("Seeded admin user {UserName}.", userName);
+        else
+            logger.LogError("Admin seed failed: {Errors}",
+                string.Join("; ", result.Errors.Select(e => e.Description)));
     }
 }

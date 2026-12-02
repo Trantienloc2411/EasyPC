@@ -105,7 +105,7 @@ public class AuthService
     {
         var remaining = MinFailDuration - sw.Elapsed;
         if (remaining > TimeSpan.Zero) await Task.Delay(remaining);
-        return Result<AuthResponseDto>.Failure(LoginFailed);
+        return Result<AuthResponseDto>.Failure(LoginFailed, ErrorType.Unauthorized);
     }
 
     private static readonly TimeSpan MinFailDuration = TimeSpan.FromMilliseconds(400);
