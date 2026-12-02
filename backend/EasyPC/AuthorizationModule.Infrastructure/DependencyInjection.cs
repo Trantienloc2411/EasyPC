@@ -20,8 +20,6 @@ public static class DependencyInjection
     public static IServiceCollection AddAuthorizationModule(this IServiceCollection services,
         IConfiguration configuration)
     {
-
-        
         //Properties for UserIdentity entity
         services.AddIdentityCore<User>(o =>
             {
@@ -34,18 +32,27 @@ public static class DependencyInjection
             })
             .AddEntityFrameworkStores<AuthorizationDbContext>()
             .AddSignInManager();
-        
-        //Register Authentication 
+        // Fail at startup, not at first login.
+        string RequireJwt(string name) => configuration[$"Jwt:{name}"] is { Length: > 0 } v
+            ? v
+            : throw new InvalidOperationException($"Missing configuration 'Jwt:{name}'.");
+
+        var issuer = RequireJwt("Issuer");
+        var audience = RequireJwt("Audience");
+        var keyBytes = Encoding.UTF8.GetBytes(RequireJwt("Key"));
+        if (keyBytes.Length < 32)
+            throw new InvalidOperationException("'Jwt:Key' must be at least 32 bytes for HS256.");
+
+        //Register Authentication
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(o => o.TokenValidationParameters = new()
             {
-                ValidIssuer = configuration["Jwt:Issuer"],
-                ValidAudience = configuration["Jwt:Audience"],
-                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(configuration["Jwt:Key"]!)),
+                ValidIssuer = issuer,
+                ValidAudience = audience,
+                IssuerSigningKey = new SymmetricSecurityKey(keyBytes),
                 ClockSkew = TimeSpan.FromSeconds(30),
             });
-        
-        
+
         //Register DI for class.
         services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
         services.AddScoped<IAuthService, AuthService>();
@@ -56,9 +63,9 @@ public static class DependencyInjection
             cfg.LicenseKey = configuration["LicenseKey:MediaR"];
             cfg.RegisterServicesFromAssemblyContaining<LoginCommand>();
         });
-        
+
         services.AddValidatorsFromAssemblyContaining<LoginCommandValidator>();
-        
+
         return services;
     }
 }

@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace AuthorizationModule.Infrastructure.Migrations
 {
     [DbContext(typeof(AuthorizationDbContext))]
-    [Migration("20261201081527_InitialCreate")]
+    [Migration("20261202065453_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -90,7 +90,7 @@ namespace AuthorizationModule.Infrastructure.Migrations
                     b.HasIndex("Timestamp")
                         .IsDescending();
 
-                    b.HasIndex("UserName", "Timestamp");
+                    b.HasIndex("UserId", "Timestamp");
 
                     b.ToTable("AuditLog", (string)null);
                 });

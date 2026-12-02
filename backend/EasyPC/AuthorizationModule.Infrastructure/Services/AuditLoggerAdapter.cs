@@ -23,11 +23,17 @@ public class AuditLoggerAdapter(IAuditLogService auditLogService, ILogger<AuditL
                 Action = action,
                 IsSuccess = isSuccess,
                 UserId = userId,
-                UserName =  username?.Length > 100 ? username[..100] : username, //in-case some exploit bugs happen, they couldn't exceed 100 chars
+                UserName = username?.Length > 100
+                    ? username[..100]
+                    : username, //in-case some exploit bugs happen, they couldn't exceed 100 chars
                 Description = description,
                 Timestamp = DateTime.UtcNow,
                 IpAddress = ipAddress
             }, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogWarning("Audit write cancelled: {action} for {username}", action, username);
         }
         catch (Exception e)
         {

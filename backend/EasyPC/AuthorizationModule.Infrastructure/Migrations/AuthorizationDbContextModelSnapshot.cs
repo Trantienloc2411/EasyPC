@@ -87,7 +87,7 @@ namespace AuthorizationModule.Infrastructure.Migrations
                     b.HasIndex("Timestamp")
                         .IsDescending();
 
-                    b.HasIndex("UserName", "Timestamp");
+                    b.HasIndex("UserId", "Timestamp");
 
                     b.ToTable("AuditLog", (string)null);
                 });
