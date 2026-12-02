@@ -4,24 +4,20 @@ using AuthorizationModule.Application.Queries.GetAuditLogs;
 using AuthorizationModule.Domain.Entities;
 using AuthorizationModule.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Shared.Application.Common;
 
 namespace AuthorizationModule.Infrastructure.Services;
 
-public class AuditLogService(AuthorizationDbContext dbContext) : IAuditLogService
+public class AuditLogService(AuthorizationDbContext dbContext, IServiceScopeFactory scopeFactory) : IAuditLogService
 {
     public async Task LogAsync(AuditLog auditLog, CancellationToken cancellationToken)
     {
-        try
-        {
-            dbContext.AuditLogs.Add(auditLog);
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch 
-        {
-            dbContext.Entry(auditLog).State = EntityState.Detached;
-            throw;
-        }
+        // Own scope = own DbContext, so saving the audit row never flushes the request's pending changes.
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var auditDb = scope.ServiceProvider.GetRequiredService<AuthorizationDbContext>();
+        auditDb.AuditLogs.Add(auditLog);
+        await auditDb.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<PageResult<AuditLogDto>> GetPagedAsync(GetAuditLogsQuery query, CancellationToken cancellationToken = default)

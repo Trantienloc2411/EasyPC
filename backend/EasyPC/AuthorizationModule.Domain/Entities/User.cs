@@ -6,6 +6,9 @@ namespace AuthorizationModule.Domain.Entities;
 
 public class User : IdentityUser<Guid>
 {
+    // IdentityUser defaults to false; without this, seeded/inserted users are never locked out.
+    public User() => LockoutEnabled = true;
+
     public Gender Gender { get; set; }                                                                                                                                                                          
     public DateTime DateOfBirth { get; set; }                                                                                                                                                                   
     public UserRole Role { get; set; }                                                                                                                                                                          
