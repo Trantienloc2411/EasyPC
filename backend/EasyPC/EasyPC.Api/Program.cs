@@ -18,7 +18,8 @@ public static class Program
         // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
         builder.Services.AddOpenApi();
         builder.Services.AddAuthorizationModule(builder.Configuration);
-       
+        builder.Services.AddControllers();
+        builder.Services.AddEndpointsApiExplorer();
 
         
        
@@ -32,11 +33,11 @@ public static class Program
             using var scope = app.Services.CreateScope();
             await scope.ServiceProvider.GetRequiredService<AuthorizationDbContext>().Database.MigrateAsync();
         }
-
+        
         app.UseHttpsRedirection();
         app.UseAuthentication();
         app.UseAuthorization();
-        
+        app.MapControllers();
 
         
         await app.RunAsync();
