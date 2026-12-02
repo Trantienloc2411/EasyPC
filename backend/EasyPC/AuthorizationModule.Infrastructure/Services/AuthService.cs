@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+﻿using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using AuthorizationModule.Application.DTOs;
 using AuthorizationModule.Application.Interfaces;
@@ -6,6 +7,7 @@ using AuthorizationModule.Domain.Entities;
 using AuthorizationModule.Infrastructure.Data;
 using AuthorizationModule.Infrastructure.Security;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Configuration;
 using Shared.Application.Common;
 using Shared.Application.Interfaces;
 
@@ -17,21 +19,26 @@ public class AuthService
             SignInManager<User> signInManager,
             IJwtTokenGenerator jwtTokenGenerator,
             AuthorizationDbContext authorizationDbContext,
-            IAuditLogger auditLogger
+            IAuditLogger auditLogger,
+            IConfiguration configuration
         ) 
     : IAuthService
 {
     public async Task<Result<AuthResponseDto>> LoginAsync(string username, string password, string ipAddress, CancellationToken ct = default)
     {
-        
+        var sw = Stopwatch.StartNew();
+        // One normalized IP for refresh token + audit (audit column is 45 chars).
+        ipAddress = string.IsNullOrWhiteSpace(ipAddress) ? "Unknown"
+            : ipAddress.Length > 45 ? ipAddress[..45] : ipAddress;
+
         var user = await userManager.FindByNameAsync(username);
         if (user is null)
         {
            
             userManager.PasswordHasher.VerifyHashedPassword(new User(), HashDummy, password);
             await auditLogger.LogAsync(AuditActions.Login, false, username: username,
-                description: "Unknown user", ipAddress: ipAddress, cancellationToken: ct);
-            return Result<AuthResponseDto>.Failure(LoginFailed);
+                description: "Unknown user", ipAddress: ipAddress);
+            return await FailAsync(sw);
         }
 
         
@@ -51,7 +58,7 @@ public class AuthService
             
             await auditLogger.LogAsync(AuditActions.Login, false, user.Id, username,
                 description: reason, ipAddress: ipAddress);
-            return Result<AuthResponseDto>.Failure(LoginFailed);
+            return await FailAsync(sw);
         }
 
         var accessToken = jwtTokenGenerator.GenerateJwtToken(user, out var expiresAt);
@@ -91,6 +98,18 @@ public class AuthService
     }
     
     
+    // Every failed login takes at least MinFailDuration, so response time
+    // doesn't reveal whether the username exists (lockout counter write, etc.).
+    // ponytail: fixed floor; if a DB hiccup exceeds it the leak returns for that request.
+    private static async Task<Result<AuthResponseDto>> FailAsync(Stopwatch sw)
+    {
+        var remaining = MinFailDuration - sw.Elapsed;
+        if (remaining > TimeSpan.Zero) await Task.Delay(remaining);
+        return Result<AuthResponseDto>.Failure(LoginFailed);
+    }
+
+    private static readonly TimeSpan MinFailDuration = TimeSpan.FromMilliseconds(400);
+
     //use for hash token
     private static string HashToken(string token) =>
         Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));

@@ -180,9 +180,9 @@ namespace AuthorizationModule.Infrastructure.Migrations
                 descending: new bool[0]);
 
             migrationBuilder.CreateIndex(
-                name: "IX_AuditLog_UserName_Timestamp",
+                name: "IX_AuditLog_UserId_Timestamp",
                 table: "AuditLog",
-                columns: new[] { "UserName", "Timestamp" });
+                columns: new[] { "UserId", "Timestamp" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_RefreshTokens_Token",

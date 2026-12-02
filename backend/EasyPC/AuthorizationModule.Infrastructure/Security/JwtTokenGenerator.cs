@@ -17,7 +17,7 @@ public class JwtTokenGenerator(IConfiguration configuration) : IJwtTokenGenerato
         var jwtSection = configuration.GetSection("Jwt");
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSection["Key"]));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-        var expiresMin = int.Parse(configuration["Jwt:ExpiresMin"] ?? "15");
+        var expiresMin = int.TryParse(configuration["Jwt:ExpiresMin"], out var m) && m > 0 ? m : 15;
         expirationAt = DateTime.UtcNow.AddMinutes(expiresMin);
 
         var claims = new List<Claim>

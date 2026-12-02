@@ -25,7 +25,7 @@ public class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
         builder.Property(x => x.Description).HasMaxLength(1000);
         
         builder.HasIndex(x => x.Timestamp).IsDescending();
-        builder.HasIndex(x => new {x.UserName, x.Timestamp});
+        builder.HasIndex(x => new {x.UserId, x.Timestamp});
         builder.HasIndex(x => x.Action);
     }
 }

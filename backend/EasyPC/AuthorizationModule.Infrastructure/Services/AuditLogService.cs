@@ -42,12 +42,13 @@ public class AuditLogService(AuthorizationDbContext dbContext) : IAuditLogServic
             .Take(pageSize)
             .Select(x => new AuditLogDto
             {
+                IsSuccess =  x.IsSuccess,
                 Id = x.Id,
                 UserId = x.UserId,
                 Username = x.UserName,
                 Action = x.Action ?? "",
-                HttpMethod = x.HttpMethod ?? "",
-                Endpoint = x.Endpoint ?? "",
+                HttpMethod = x.HttpMethod,
+                Endpoint = x.Endpoint,
                 StatusCode = x.StatusCode,
                 IpAddress = x.IpAddress,
                 Description = x.Description,
