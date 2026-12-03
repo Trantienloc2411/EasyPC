@@ -19,16 +19,12 @@ public class AuthorizationController(IMediator mediator) : ControllerBase
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown";
         var request = new LoginCommand(loginRequestDto.UserName, loginRequestDto.Password, ipAddress);
         var response = await mediator.Send(request, ct);
-        
-        if (!response.IsSuccess)
-        {
-            
-            var status = response.ErrorType == ErrorType.Unauthorized
-                ? StatusCodes.Status401Unauthorized
-                : StatusCodes.Status400BadRequest;
-            return Problem(title: response.Errors.FirstOrDefault(), statusCode: status,
-                extensions: new Dictionary<string, object?> { ["errors"] = response.Errors });
-        }
-        return Ok(response.Value);
+
+        if (response.IsSuccess) return Ok(response.Value);
+        var status = response.ErrorType == ErrorType.Unauthorized
+            ? StatusCodes.Status401Unauthorized
+            : StatusCodes.Status400BadRequest;
+        return Problem(title: response.Errors.FirstOrDefault(), statusCode: status,
+            extensions: new Dictionary<string, object?> { ["errors"] = response.Errors });
     }
 }
