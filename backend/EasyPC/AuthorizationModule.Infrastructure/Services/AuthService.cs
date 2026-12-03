@@ -5,46 +5,48 @@ using AuthorizationModule.Application.DTOs;
 using AuthorizationModule.Application.Interfaces;
 using AuthorizationModule.Domain.Entities;
 using AuthorizationModule.Infrastructure.Data;
-using AuthorizationModule.Infrastructure.Security;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Configuration;
+using Microsoft.EntityFrameworkCore;
 using Shared.Application.Common;
 using Shared.Application.Interfaces;
 
 namespace AuthorizationModule.Infrastructure.Services;
 
-public class AuthService 
-        (
-            UserManager<User> userManager, 
-            SignInManager<User> signInManager,
-            IJwtTokenGenerator jwtTokenGenerator,
-            AuthorizationDbContext authorizationDbContext,
-            IAuditLogger auditLogger,
-            IConfiguration configuration
-        ) 
+public class AuthService(
+    UserManager<User> userManager,
+    SignInManager<User> signInManager,
+    IJwtTokenGenerator jwtTokenGenerator,
+    AuthorizationDbContext authorizationDbContext,
+    IAuditLogger auditLogger
+)
     : IAuthService
 {
-    public async Task<Result<AuthResponseDto>> LoginAsync(string username, string password, string ipAddress, CancellationToken ct = default)
+    
+    private const string LoginFailed = "Invalid username or password";
+    private const string LoginSuccess = "Login successful";
+    private const string InvalidToken = "Invalid token";
+    private static readonly TimeSpan MinFailDuration = TimeSpan.FromMilliseconds(400);
+    
+    public async Task<Result<AuthResponseDto>> LoginAsync(string username, string password, string ipAddress,
+        CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
         // One normalized IP for refresh token + audit (audit column is 45 chars).
-        ipAddress = string.IsNullOrWhiteSpace(ipAddress) ? "Unknown"
-            : ipAddress.Length > 45 ? ipAddress[..45] : ipAddress;
+        ipAddress = NormalizeIpAddress(ipAddress);
 
         var user = await userManager.FindByNameAsync(username);
         if (user is null)
         {
-           
             userManager.PasswordHasher.VerifyHashedPassword(new User(), HashDummy, password);
             await auditLogger.LogAsync(AuditActions.Login, false, username: username,
                 description: "Unknown user", ipAddress: ipAddress);
             return await FailAsync(sw);
         }
 
-        
+
         var result = await signInManager.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
-        
-        if(result.IsLockedOut)
+
+        if (result.IsLockedOut)
             userManager.PasswordHasher.VerifyHashedPassword(new User(), HashDummy, password);
 
         var reason = result.IsLockedOut ? "Locked out"
@@ -55,37 +57,16 @@ public class AuthService
 
         if (reason is not null)
         {
-            
             await auditLogger.LogAsync(AuditActions.Login, false, user.Id, username,
                 description: reason, ipAddress: ipAddress);
             return await FailAsync(sw);
         }
 
-        var accessToken = jwtTokenGenerator.GenerateJwtToken(user, out var expiresAt);
-        var refreshToken = jwtTokenGenerator.GenerateRefreshToken();
-
-        authorizationDbContext.RefreshTokens.Add(new RefreshToken
-        {
-            UserId = user.Id,
-            Token = HashToken(refreshToken),   
-            ExpireAt = DateTime.UtcNow.AddDays(7),
-            CreatedByIp = ipAddress,
-        });
-        await authorizationDbContext.SaveChangesAsync(ct);
-
-        
+        var (response, _) = await IssueTokenAsync(user, ipAddress, ct);
         await auditLogger.LogAsync(AuditActions.Login, true, user.Id, username, ipAddress: ipAddress);
-
-        return Result<AuthResponseDto>.Success(new AuthResponseDto
-        {
-            AccessToken = accessToken,
-            RefreshToken = refreshToken,   // client nhận token gốc
-            AccessTokenExpirationAt = expiresAt,
-            Role = user.Role.ToString(),
-            UserName = user.UserName!,
-        });
+        return Result<AuthResponseDto>.Success(response);
     }
-    
+
 
     public async Task<Result<string>> RegisterAsync(string username, string email, string password)
     {
@@ -96,8 +77,63 @@ public class AuthService
     {
         throw new NotImplementedException();
     }
-    
-    
+
+    public async Task<Result<AuthResponseDto>> RefreshAsync(string refreshToken, string ipAddress, CancellationToken ct = default)
+    {
+        ipAddress = NormalizeIpAddress(ipAddress);
+        var hash = HashToken(refreshToken);
+        var now = DateTimeOffset.UtcNow;
+        
+        
+        var stored = await authorizationDbContext.RefreshTokens
+            .Include(x => x.User)
+            .FirstOrDefaultAsync(x => x.Token == refreshToken, ct);
+        
+        if (stored is null || stored.IsExpired) 
+            return Result<AuthResponseDto>.Failure(InvalidToken, ErrorType.Unauthorized);
+        var user = stored.User;
+        Debug.Assert(user != null, nameof(user) + " != null");
+        if(!user.IsActive || user.IsDeleted || await userManager.IsLockedOutAsync(user))
+            return Result<AuthResponseDto>.Failure(InvalidToken, ErrorType.Unauthorized);
+
+        //TODO : Need continue
+        return null;
+    }
+
+    public async Task LogoutAsync(string refreshToken, string ipAddress, CancellationToken ct = default)
+    {
+        throw new NotImplementedException();
+    }
+
+    private async Task<(AuthResponseDto Response, string TokenHash)> IssueTokenAsync(
+        User user, string ipAddress, CancellationToken ct = default
+    )
+    {
+        var accessToken = jwtTokenGenerator.GenerateJwtToken(user, out var expiresAt);
+        var refreshToken = jwtTokenGenerator.GenerateRefreshToken();
+        var tokenHash = HashToken(accessToken);
+
+        authorizationDbContext.RefreshTokens.Add(
+            new RefreshToken
+            {
+                UserId = user.Id,
+                Token = tokenHash,
+                ExpireAt = expiresAt,
+                CreatedByIp = ipAddress,
+            }
+        );
+        await authorizationDbContext.SaveChangesAsync(ct);
+
+        return (new AuthResponseDto
+        {
+            AccessToken = accessToken,
+            RefreshToken = refreshToken,
+            AccessTokenExpirationAt = expiresAt,
+            Role = user.Role.ToString(),
+            UserName = user.UserName!,
+        }, tokenHash);
+    }
+
     // Every failed login takes at least MinFailDuration, so response time
     // doesn't reveal whether the username exists (lockout counter write, etc.).
     // ponytail: fixed floor; if a DB hiccup exceeds it the leak returns for that request.
@@ -108,14 +144,16 @@ public class AuthService
         return Result<AuthResponseDto>.Failure(LoginFailed, ErrorType.Unauthorized);
     }
 
-    private static readonly TimeSpan MinFailDuration = TimeSpan.FromMilliseconds(400);
-
+    private static string NormalizeIpAddress(string? ipAddress)
+    {
+        return string.IsNullOrWhiteSpace(ipAddress) ? "Unknown"
+            : ipAddress.Length > 45 ? ipAddress[..45] : ipAddress;
+    }
+    
     //use for hash token
     private static string HashToken(string token) =>
         Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     private static readonly string HashDummy = new PasswordHasher<User>().HashPassword(new User(), "dummy");
-    
-    private const string LoginFailed = "Invalid username or password";
-    private const string LoginSuccess = "Login successful";
+
 }
