@@ -34,6 +34,10 @@ public static class Program
         builder.Services.Configure<ForwardedHeadersOptions>(o =>
         {
             o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            // Render chains several internal proxies ("client, 10.x, 10.y"). Default limit 1 only
+            // peels one hop and lands on another 10.x. No limit = keep peeling while the hop is
+            // trusted, stop at the first untrusted IP (the real client). Still spoof-safe.
+            o.ForwardLimit = null;
             foreach (var ip in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
                 o.KnownProxies.Add(IPAddress.Parse(ip));
             foreach (var cidr in builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [])
@@ -48,12 +52,11 @@ public static class Program
         app.MapDefaultEndpoints();
         // Migrate in every environment so a fresh database (e.g. Render) gets its tables.
         // ponytail: migrate-on-startup assumes one instance; with several replicas, run
-        // `dotnet ef database update` (or a migration bundle) as a deploy step instead.
+        // `dotnet ef database update` (or a migration bundle) as a deployment step instead.
         using (var scope = app.Services.CreateScope())
         {
             await scope.ServiceProvider.GetRequiredService<AuthorizationDbContext>().Database.MigrateAsync();
-            if (app.Environment.IsDevelopment())
-                await SeedAdminAsync(scope.ServiceProvider, app.Configuration, app.Logger);
+            await SeedAdminAsync(scope.ServiceProvider, app.Configuration, app.Logger);
         }
 
         if (app.Environment.IsDevelopment())
@@ -68,7 +71,8 @@ public static class Program
         await app.RunAsync();
     }
 
-    // Development only. Credentials come from config (Seed:Admin:*), never from code.
+    // Runs in any environment, but only when Seed:Admin:* is configured. Credentials come from
+    // config, never from code. In production: set the vars, deploy once, then remove them.
     private static async Task SeedAdminAsync(IServiceProvider sp, IConfiguration config, ILogger logger)
     {
         var section = config.GetSection("Seed:Admin");
@@ -76,7 +80,7 @@ public static class Program
         var password = section["Password"];
         if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(password))
         {
-            logger.LogWarning("Seed:Admin not configured; skipping admin seed.");
+            logger.LogInformation("Seed:Admin not configured; skipping admin seed.");
             return;
         }
 
