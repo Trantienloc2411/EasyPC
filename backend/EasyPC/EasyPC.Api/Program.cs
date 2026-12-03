@@ -1,3 +1,5 @@
+﻿using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
 using AuthorizationModule.Domain.Entities;
 using AuthorizationModule.Domain.Enums;
 using Microsoft.AspNetCore.Identity;
@@ -24,19 +26,38 @@ public static class Program
         builder.Services.AddControllers();
         builder.Services.AddEndpointsApiExplorer();
 
-        
-       
+        // Real client IP from X-Forwarded-For, but only when the request comes from a trusted proxy.
+        // Default trust = loopback only. Add proxies via config (env vars on Render):
+        //   ForwardedHeaders__KnownProxies__0  = 10.0.0.5        (single IPs)
+        //   ForwardedHeaders__KnownNetworks__0 = 10.0.0.0/8      (CIDR ranges, for proxies without a fixed IP)
+        // Never trust 0.0.0.0/0 or clear these lists: then any client can spoof its IP in audit logs.
+        builder.Services.Configure<ForwardedHeadersOptions>(o =>
+        {
+            o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            foreach (var ip in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
+                o.KnownProxies.Add(IPAddress.Parse(ip));
+            foreach (var cidr in builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [])
+                o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
+        });
+
         var app = builder.Build();
+
+        app.UseForwardedHeaders(); // must run first, before anything reads the IP or scheme
 
         // Configure the HTTP request pipeline.
         app.MapDefaultEndpoints();
-        if (app.Environment.IsDevelopment())
+        // Migrate in every environment so a fresh database (e.g. Render) gets its tables.
+        // ponytail: migrate-on-startup assumes one instance; with several replicas, run
+        // `dotnet ef database update` (or a migration bundle) as a deploy step instead.
+        using (var scope = app.Services.CreateScope())
         {
-            app.MapOpenApi();
-            using var scope = app.Services.CreateScope();
             await scope.ServiceProvider.GetRequiredService<AuthorizationDbContext>().Database.MigrateAsync();
-            await SeedAdminAsync(scope.ServiceProvider, app.Configuration, app.Logger);
+            if (app.Environment.IsDevelopment())
+                await SeedAdminAsync(scope.ServiceProvider, app.Configuration, app.Logger);
         }
+
+        if (app.Environment.IsDevelopment())
+            app.MapOpenApi();
         
         app.UseHttpsRedirection();
         app.UseAuthentication();
