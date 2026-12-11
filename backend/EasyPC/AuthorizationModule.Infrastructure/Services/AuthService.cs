@@ -7,6 +7,7 @@ using AuthorizationModule.Domain.Entities;
 using AuthorizationModule.Infrastructure.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Shared.Application.Common;
 using Shared.Application.Interfaces;
 
@@ -17,13 +18,13 @@ public class AuthService(
     SignInManager<User> signInManager,
     IJwtTokenGenerator jwtTokenGenerator,
     AuthorizationDbContext authorizationDbContext,
-    IAuditLogger auditLogger
+    IAuditLogger auditLogger,
+    IConfiguration configuration
 )
     : IAuthService
 {
     
     private const string LoginFailed = "Invalid username or password";
-    private const string LoginSuccess = "Login successful";
     private const string InvalidToken = "Invalid token";
     private static readonly TimeSpan MinFailDuration = TimeSpan.FromMilliseconds(400);
     
@@ -96,7 +97,7 @@ public class AuthService(
         if(!user.IsActive || user.IsDeleted || await userManager.IsLockedOutAsync(user))
             return Result<AuthResponseDto>.Failure(InvalidToken, ErrorType.Unauthorized);
 
-        //TODO : Need continue
+
         return null;
     }
 
@@ -109,16 +110,18 @@ public class AuthService(
         User user, string ipAddress, CancellationToken ct = default
     )
     {
-        var accessToken = jwtTokenGenerator.GenerateJwtToken(user, out var expiresAt);
+        var refreshDays = int.TryParse(configuration["Jwt:RefreshDays"], out var d) && d > 0 ? d : 7;
+        var accessToken = jwtTokenGenerator.GenerateJwtToken(user, out var accessExpiresAt);
         var refreshToken = jwtTokenGenerator.GenerateRefreshToken();
-        var tokenHash = HashToken(accessToken);
+        var tokenHash = HashToken(refreshToken);
+        var refreshExpiresAt = DateTime.UtcNow.AddDays(refreshDays);
 
         authorizationDbContext.RefreshTokens.Add(
             new RefreshToken
             {
                 UserId = user.Id,
                 Token = tokenHash,
-                ExpireAt = expiresAt,
+                ExpireAt = refreshExpiresAt,
                 CreatedByIp = ipAddress,
             }
         );
@@ -128,7 +131,7 @@ public class AuthService(
         {
             AccessToken = accessToken,
             RefreshToken = refreshToken,
-            AccessTokenExpirationAt = expiresAt,
+            AccessTokenExpirationAt = accessExpiresAt,
             Role = user.Role.ToString(),
             UserName = user.UserName!,
         }, tokenHash);
