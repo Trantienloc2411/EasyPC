@@ -63,7 +63,8 @@ public class AuthService(
             return await FailAsync(sw);
         }
 
-        var (response, _) = await IssueTokenAsync(user, ipAddress, ct);
+        var (response, _) =  CreateTokens(user, ipAddress);
+        await authorizationDbContext.SaveChangesAsync(ct);
         await auditLogger.LogAsync(AuditActions.Login, true, user.Id, username, ipAddress: ipAddress);
         return Result<AuthResponseDto>.Success(response);
     }
@@ -83,22 +84,28 @@ public class AuthService(
     {
         ipAddress = NormalizeIpAddress(ipAddress);
         var hash = HashToken(refreshToken);
-        var now = DateTimeOffset.UtcNow;
+    
         
         
         var stored = await authorizationDbContext.RefreshTokens
             .Include(x => x.User)
-            .FirstOrDefaultAsync(x => x.Token == refreshToken, ct);
+            .FirstOrDefaultAsync(x => x.Token == hash, ct);
         
-        if (stored is null || stored.IsExpired) 
+        if (stored is null || stored.IsExpired || stored.IsRevoked) 
             return Result<AuthResponseDto>.Failure(InvalidToken, ErrorType.Unauthorized);
-        var user = stored.User;
-        Debug.Assert(user != null, nameof(user) + " != null");
+        var user = stored.User!;
+        
         if(!user.IsActive || user.IsDeleted || await userManager.IsLockedOutAsync(user))
             return Result<AuthResponseDto>.Failure(InvalidToken, ErrorType.Unauthorized);
-
-
-        return null;
+        
+        var (response, newHash) = CreateTokens(user, ipAddress);
+        
+        stored.RevokedAt = DateTime.UtcNow;
+        stored.RevokedByIp = ipAddress;
+        stored.ReplacedByToken = newHash;
+        
+        await authorizationDbContext.SaveChangesAsync(ct);
+        return Result<AuthResponseDto>.Success(response);
     }
 
     public async Task LogoutAsync(string refreshToken, string ipAddress, CancellationToken ct = default)
@@ -106,8 +113,8 @@ public class AuthService(
         throw new NotImplementedException();
     }
 
-    private async Task<(AuthResponseDto Response, string TokenHash)> IssueTokenAsync(
-        User user, string ipAddress, CancellationToken ct = default
+    private (AuthResponseDto Response, string TokenHash) CreateTokens(
+        User user, string ipAddress
     )
     {
         var refreshDays = int.TryParse(configuration["Jwt:RefreshDays"], out var d) && d > 0 ? d : 7;
@@ -125,7 +132,6 @@ public class AuthService(
                 CreatedByIp = ipAddress,
             }
         );
-        await authorizationDbContext.SaveChangesAsync(ct);
 
         return (new AuthResponseDto
         {
