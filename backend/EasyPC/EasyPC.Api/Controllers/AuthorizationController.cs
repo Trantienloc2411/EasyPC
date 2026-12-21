@@ -33,7 +33,7 @@ public class AuthorizationController(IMediator mediator) : ControllerBase
 
     [HttpPost("logout")]
     [ProducesResponseType(statusCode: StatusCodes.Status204NoContent)]
-    public async Task<IActionResult> Logout([FromBody]LogoutCommand requestCommandDto, CancellationToken ct)
+    public async Task<IActionResult> Logout([FromBody]RefreshTokenRequestDto requestCommandDto, CancellationToken ct)
     {
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown";
         var request = new LogoutCommand(requestCommandDto.RefreshToken, ipAddress);
