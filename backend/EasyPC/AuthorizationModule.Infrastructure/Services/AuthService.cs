@@ -23,11 +23,10 @@ public class AuthService(
 )
     : IAuthService
 {
-    
     private const string LoginFailed = "Invalid username or password";
     private const string InvalidToken = "Invalid token";
     private static readonly TimeSpan MinFailDuration = TimeSpan.FromMilliseconds(400);
-    
+
     public async Task<Result<AuthResponseDto>> LoginAsync(string username, string password, string ipAddress,
         CancellationToken ct = default)
     {
@@ -63,7 +62,7 @@ public class AuthService(
             return await FailAsync(sw);
         }
 
-        var (response, _) =  CreateTokens(user, ipAddress);
+        var (response, _) = CreateTokens(user, ipAddress);
         await authorizationDbContext.SaveChangesAsync(ct);
         await auditLogger.LogAsync(AuditActions.Login, true, user.Id, username, ipAddress: ipAddress);
         return Result<AuthResponseDto>.Success(response);
@@ -80,37 +79,79 @@ public class AuthService(
         throw new NotImplementedException();
     }
 
-    public async Task<Result<AuthResponseDto>> RefreshAsync(string refreshToken, string ipAddress, CancellationToken ct = default)
+    public async Task<Result<AuthResponseDto>> RefreshAsync(string refreshToken, string ipAddress,
+        CancellationToken ct = default)
     {
         ipAddress = NormalizeIpAddress(ipAddress);
         var hash = HashToken(refreshToken);
-    
-        
-        
+
+
         var stored = await authorizationDbContext.RefreshTokens
             .Include(x => x.User)
             .FirstOrDefaultAsync(x => x.Token == hash, ct);
-        
-        if (stored is null || stored.IsExpired || stored.IsRevoked) 
+
+        if (stored is null || stored.IsExpired)
+        {
+            await auditLogger.LogAsync(AuditActions.RefreshTokenFailed, false, stored?.UserId,
+                stored?.User?.UserName, description: stored is null ? "Unknown token" : "Expired token",
+                ipAddress: ipAddress);
             return Result<AuthResponseDto>.Failure(InvalidToken, ErrorType.Unauthorized);
+        }
+
+        var claimed = await authorizationDbContext.RefreshTokens
+            .Where(x => x.Id == stored.Id && x.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, DateTime.UtcNow)
+                .SetProperty(x => x.RevokedByIp, ipAddress), ct);
+
+        if (claimed == 0)
+        {
+            await authorizationDbContext.RefreshTokens
+                .Where(x => x.UserId == stored.UserId && x.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.RevokedAt, DateTime.UtcNow)
+                    .SetProperty(x => x.RevokedByIp, ipAddress), ct);
+            // No ct: this security event must be recorded even if the client disconnects.
+            await auditLogger.LogAsync(AuditActions.RefreshTokenFailed, false, stored.UserId,
+                stored.User?.UserName, description: "Token reuse detected. Revoked all refresh tokens.",
+                ipAddress: ipAddress);
+            return Result<AuthResponseDto>.Failure(InvalidToken, ErrorType.Unauthorized);
+        }
+
+
         var user = stored.User!;
-        
-        if(!user.IsActive || user.IsDeleted || await userManager.IsLockedOutAsync(user))
+
+        if (!user.IsActive || user.IsDeleted || await userManager.IsLockedOutAsync(user))
+        {
+            await auditLogger.LogAsync(AuditActions.RefreshTokenFailed, false, user.Id, user.UserName,
+                description: !user.IsActive ? "Inactive" : user.IsDeleted ? "Deleted" : "Locked out",
+                ipAddress: ipAddress);
             return Result<AuthResponseDto>.Failure(InvalidToken, ErrorType.Unauthorized);
-        
+        }
+
         var (response, newHash) = CreateTokens(user, ipAddress);
-        
-        stored.RevokedAt = DateTime.UtcNow;
-        stored.RevokedByIp = ipAddress;
-        stored.ReplacedByToken = newHash;
-        
+
         await authorizationDbContext.SaveChangesAsync(ct);
+        await authorizationDbContext.RefreshTokens
+            .Where(x => x.Id == stored.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReplacedByToken, newHash), ct);
+        await auditLogger.LogAsync(AuditActions.RefreshTokenSuccess, true, user.Id, user.UserName,
+            ipAddress: ipAddress);
         return Result<AuthResponseDto>.Success(response);
     }
 
     public async Task LogoutAsync(string refreshToken, string ipAddress, CancellationToken ct = default)
     {
-        throw new NotImplementedException();
+        var hash = HashToken(refreshToken);
+        var stored = await authorizationDbContext.RefreshTokens.FirstOrDefaultAsync(x => x.Token == hash, ct);
+
+        if (stored is not null && !stored.IsRevoked)
+        {
+            stored.RevokedAt = DateTime.UtcNow;
+            stored.RevokedByIp = NormalizeIpAddress(ipAddress);
+            await authorizationDbContext.SaveChangesAsync(ct);
+            await auditLogger.LogAsync(AuditActions.LogoutSuccess, true, stored.UserId,
+                ipAddress: stored.RevokedByIp);
+        }
     }
 
     private (AuthResponseDto Response, string TokenHash) CreateTokens(
@@ -158,11 +199,10 @@ public class AuthService(
         return string.IsNullOrWhiteSpace(ipAddress) ? "Unknown"
             : ipAddress.Length > 45 ? ipAddress[..45] : ipAddress;
     }
-    
+
     //use for hash token
     private static string HashToken(string token) =>
         Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     private static readonly string HashDummy = new PasswordHasher<User>().HashPassword(new User(), "dummy");
-
 }
